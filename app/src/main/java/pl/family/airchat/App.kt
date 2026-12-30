@@ -24,6 +24,7 @@ class Session(val store: Store, val blobs: BlobStore, val engine: Engine, val bt
 
 class App : Application(), Engine.Listener {
     lateinit var notifier: Notifier; private set
+    lateinit var updater: Updater; private set
 
     private val _session = MutableStateFlow<Session?>(null)
     val sessionFlow: StateFlow<Session?> = _session
@@ -44,6 +45,7 @@ class App : Application(), Engine.Listener {
     override fun onCreate() {
         super.onCreate()
         notifier = Notifier(this)
+        updater = Updater(this)
         refreshBluetooth()
         loadIdentity()?.let(::open)
     }

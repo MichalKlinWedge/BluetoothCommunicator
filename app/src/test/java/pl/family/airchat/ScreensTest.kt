@@ -146,8 +146,13 @@ class ScreensTest {
         shot("6-dodaj")
         rule.onNodeWithContentDescription("Wstecz").performClick()
         rule.onNodeWithContentDescription("Ustawienia").performClick()
-        waitText("Dziennik połączeń")
-        rule.onNodeWithText("Połącz teraz").assertIsDisplayed()
+        waitText("Wersja 1.")
         shot("7-ustawienia")
+        app.updater.state.value = Updater.State.Ready("9.9", File("x.apk"))
+        waitText("pobrana 9.9")
+        rule.onNodeWithContentDescription("Wstecz").performClick()
+        waitText("Wersja 9.9 jest pobrana")
+        rule.onNodeWithText("Zainstaluj").assertIsDisplayed()
+        shot("8-aktualizacja")
     }
 }

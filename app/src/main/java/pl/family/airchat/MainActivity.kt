@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         connect()
+        (application as App).updater.checkAutomatically()
     }
 
     fun connect() {

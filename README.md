@@ -1,7 +1,7 @@
 # Rodzinny Czat
 
 Komunikator na Androida 10+ działający przez Bluetooth, bez internetu: rozmowa grupowa, rozmowy prywatne i zdjęcia.
-Aplikacja nie ma uprawnienia `INTERNET`.
+Rozmowy i zdjęcia nigdy nie trafiają do internetu. Sieć służy tylko do pobierania aktualizacji aplikacji z GitHuba.
 
 ## Przygotowanie w domu
 
@@ -15,6 +15,11 @@ Aplikacja nie ma uprawnienia `INTERNET`.
 
 Jeśli któreś dwa telefony nie widzą się bezpośrednio, sparuj je ze sobą ręcznie.
 Przebieg połączeń i prędkość zdjęć pokazuje Ustawienia → Dziennik połączeń.
+
+## Aktualizacje
+
+Aplikacja przy otwarciu sprawdza najnowsze wydanie na GitHubie (najwyżej raz na 6 godzin) i przez Wi-Fi sama pobiera APK.
+Instalację trzeba potwierdzić. Nowe wydanie: zwiększ `versionCode` i `versionName`, a tag nazwij `v` + `versionName`.
 
 ## Budowanie
 

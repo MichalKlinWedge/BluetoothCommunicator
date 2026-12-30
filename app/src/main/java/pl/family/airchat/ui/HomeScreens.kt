@@ -49,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -78,6 +79,7 @@ import kotlinx.coroutines.delay
 import pl.family.airchat.App
 import pl.family.airchat.R
 import pl.family.airchat.Session
+import pl.family.airchat.Updater
 import pl.family.airchat.bt.ChatService
 import pl.family.airchat.bt.Notifier
 import pl.family.airchat.core.ChatMessage
@@ -154,6 +156,7 @@ fun HomeScreen(app: App, session: Session, open: (String) -> Unit) {
         val d = data ?: return@Scaffold
         val names = d.members.associate { it.id to it.name }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = inner) {
+            item { UpdateBanner(app.updater) }
             item { Banners(app, session, d.members.filter { it.address.isEmpty() && it.id !in online }) }
             item {
                 val near = d.members.count { it.id in online }
@@ -217,6 +220,49 @@ private fun Banner(text: String, action: String, enabled: Boolean = true, onClic
         Text(text, color = MaterialTheme.colorScheme.onSecondaryContainer)
         Spacer(Modifier.height(10.dp))
         Button(onClick, enabled = enabled) { Text(action) }
+    }
+}
+
+@Composable
+private fun UpdateBanner(updater: Updater) {
+    val state by updater.state.collectAsStateWithLifecycle()
+    when (val s = state) {
+        is Updater.State.Ready -> Banner("Wersja ${s.version} jest pobrana. Rozmowy zostaną zachowane.", "Zainstaluj") { updater.install(s) }
+        is Updater.State.Available -> Banner(
+            "Jest nowa wersja ${s.release.version} (${s.release.size / 1_000_000} MB). Czeka, bo nie masz teraz Wi-Fi.", "Pobierz teraz",
+        ) { updater.download(s.release) }
+        else -> Unit
+    }
+}
+
+@Composable
+private fun UpdateSettings(updater: Updater) {
+    val state by updater.state.collectAsStateWithLifecycle()
+    var automatic by remember { mutableStateOf(updater.automatic) }
+    Header("Aktualizacje")
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Text("Pobieraj automatycznie przez Wi-Fi", Modifier.weight(1f))
+        Switch(automatic, { automatic = it; updater.automatic = it })
+    }
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        val s = state
+        Text(
+            "Wersja ${updater.currentVersion}" + when (s) {
+                Updater.State.Idle -> ""
+                Updater.State.Checking -> " · sprawdzam…"
+                Updater.State.UpToDate -> " · najnowsza"
+                is Updater.State.Available -> " · dostępna ${s.release.version}"
+                is Updater.State.Downloading -> " · pobieram ${s.version}: ${s.percent}%"
+                is Updater.State.Ready -> " · pobrana ${s.version}"
+                is Updater.State.Failed -> " · nie udało się: ${s.reason}"
+            },
+            Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        when (s) {
+            is Updater.State.Ready -> TextButton({ updater.install(s) }) { Text("Zainstaluj") }
+            is Updater.State.Available -> TextButton({ updater.download(s.release) }) { Text("Pobierz") }
+            else -> TextButton(updater::checkNow, enabled = s != Updater.State.Checking && s !is Updater.State.Downloading) { Text("Sprawdź") }
+        }
     }
 }
 
@@ -403,6 +449,7 @@ fun SettingsScreen(app: App, session: Session, back: () -> Unit) {
                 }
             }
             item { BatteryBanner() }
+            item { Column { UpdateSettings(app.updater) } }
             item { Header("Osoby") }
             items(members, key = { it.first.id }) { (m, visible) ->
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
