@@ -5,7 +5,8 @@ Aplikacja nie ma uprawnienia `INTERNET`.
 
 ## Przygotowanie w domu
 
-1. Zainstaluj `RodzinnyCzat.apk` na wszystkich telefonach.
+1. Pobierz [RodzinnyCzat.apk](https://github.com/MichalKlinWedge/BluetoothCommunicator/releases/latest/download/RodzinnyCzat.apk)
+   i zainstaluj na wszystkich telefonach. Android zapyta o zgodę na instalację z przeglądarki.
 2. Jedna osoba wybiera „Załóż rodzinę”.
 3. Każdy kolejny telefon: sparuj go z telefonem z rodziny w ustawieniach Bluetooth, potem „Dołącz, skanując kod”.
 4. Na każdym telefonie zgódź się na wyłączenie oszczędzania baterii.
