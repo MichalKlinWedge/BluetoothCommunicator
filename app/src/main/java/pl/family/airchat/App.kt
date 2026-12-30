@@ -55,6 +55,7 @@ class App : Application(), Engine.Listener {
     fun createFamily(name: String) = open(Identity.create(name).also(::save))
 
     fun joinFamily(name: String, invite: Invite) {
+        prefs.edit().putString("phone", invite.phoneName).apply()
         open(Identity.create(name, invite.familyKey).also(::save))
         session!!.engine.addMember(invite.member)
     }
@@ -65,13 +66,15 @@ class App : Application(), Engine.Listener {
         engine.rename(Identity(name, me.publicKey, me.privateKey, me.familyKey).also(::save))
     }
 
-    fun invite(): String? = session?.let { s -> s.store.member(s.engine.me.id)?.let { Invite(s.engine.me.familyKey, it).encode() } }
+    fun invite(): String? = session?.let { s ->
+        s.store.member(s.engine.me.id)?.let { Invite(s.engine.me.familyKey, it, s.bt.phoneName()).encode() }
+    }
 
     private fun open(me: Identity) {
         val store = Store(this, me.id)
         val blobs = BlobStore(File(filesDir, "photos"))
         val engine = Engine(me, store, blobs, this)
-        _session.value = Session(store, blobs, engine, BtManager(this, engine, store, me.id, ::onLog))
+        _session.value = Session(store, blobs, engine, BtManager(this, engine, store, me.id, prefs.getString("phone", "")!!, ::onLog))
     }
 
     private fun save(me: Identity) {

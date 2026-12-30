@@ -89,16 +89,17 @@ class ChatMessage(
 /** Potwierdzenie: [device] ma wszystkie wiadomości [author] do numeru [seq] włącznie. */
 data class Have(val device: String, val author: String, val seq: Long)
 
-/** Kod QR zaproszenia. */
-class Invite(val familyKey: ByteArray, val member: Member) {
-    fun encode() = PREFIX + Crypto.b64(bytes { write(familyKey); member(member) })
+/** Kod QR zaproszenia. [phoneName] to nazwa Bluetooth, po której nowy telefon znajdzie zapraszający. */
+class Invite(val familyKey: ByteArray, val member: Member, val phoneName: String = "") {
+    fun encode() = PREFIX + Crypto.b64(bytes { write(familyKey); member(member); writeUTF(phoneName) })
 
     companion object {
         private const val PREFIX = "airchat1:"
         fun decode(text: String): Invite? = runCatching {
             require(text.startsWith(PREFIX))
             DataInputStream(ByteArrayInputStream(Crypto.unb64(text.removePrefix(PREFIX)))).run {
-                Invite(ByteArray(32).also(::readFully), member())
+                // Kody z wersji 1.0 nie mają nazwy telefonu.
+                Invite(ByteArray(32).also(::readFully), member(), if (available() > 0) readUTF() else "")
             }
         }.getOrNull()
     }

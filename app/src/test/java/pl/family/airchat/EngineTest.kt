@@ -227,6 +227,8 @@ class EngineTest {
         val invite = Invite.decode(Invite(family, a.store.member(a.me.id)!!).encode())!!
         assertArrayEquals(family, invite.familyKey)
         assertEquals(a.me.id, invite.member.id)
+        assertEquals("", invite.phoneName)
+        assertEquals("Telefon Ani", Invite.decode(Invite(family, invite.member, "Telefon Ani").encode())!!.phoneName)
         assertNull(Invite.decode("https://example.com"))
         assertNull(Invite.decode("airchat1:abc"))
     }

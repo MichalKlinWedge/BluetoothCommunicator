@@ -8,7 +8,8 @@ Aplikacja nie ma uprawnienia `INTERNET`.
 1. Pobierz [RodzinnyCzat.apk](https://github.com/MichalKlinWedge/BluetoothCommunicator/releases/latest/download/RodzinnyCzat.apk)
    i zainstaluj na wszystkich telefonach. Android zapyta o zgodę na instalację z przeglądarki.
 2. Jedna osoba wybiera „Załóż rodzinę”.
-3. Każdy kolejny telefon: sparuj go z telefonem z rodziny w ustawieniach Bluetooth, potem „Dołącz, skanując kod”.
+3. Dodawanie telefonu: na telefonie z rodziny otwórz „Dodaj osobę” i zezwól na widoczność. Na nowym wybierz
+   „Dołącz, skanując kod”. Telefony znajdą się same; potwierdź parowanie na obu i poczekaj na napis „Połączono”.
 4. Na każdym telefonie zgódź się na wyłączenie oszczędzania baterii.
 5. Włącz tryb samolotowy, włącz z powrotem Bluetooth i wyślij próbną wiadomość oraz zdjęcie.
 

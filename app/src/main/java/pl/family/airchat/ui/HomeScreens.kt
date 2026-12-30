@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
 import android.bluetooth.BluetoothAdapter
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -72,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import pl.family.airchat.App
 import pl.family.airchat.R
 import pl.family.airchat.Session
@@ -151,7 +154,7 @@ fun HomeScreen(app: App, session: Session, open: (String) -> Unit) {
         val d = data ?: return@Scaffold
         val names = d.members.associate { it.id to it.name }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = inner) {
-            item { Banners(app) }
+            item { Banners(app, session, d.members.filter { it.address.isEmpty() && it.id !in online }) }
             item {
                 val near = d.members.count { it.id in online }
                 ConversationRow(
@@ -206,20 +209,20 @@ private fun ConversationRow(
 }
 
 @Composable
-private fun Banner(text: String, action: String, onClick: () -> Unit) {
+private fun Banner(text: String, action: String, enabled: Boolean = true, onClick: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.secondaryContainer).padding(16.dp),
     ) {
         Text(text, color = MaterialTheme.colorScheme.onSecondaryContainer)
         Spacer(Modifier.height(10.dp))
-        Button(onClick) { Text(action) }
+        Button(onClick, enabled = enabled) { Text(action) }
     }
 }
 
-/** Uprawnienia i włączenie Bluetooth. */
+/** Uprawnienia, włączenie Bluetooth i pierwsze połączenie z osobami [unmet]. */
 @Composable
-private fun Banners(app: App) {
+private fun Banners(app: App, session: Session, unmet: List<Member>) {
     val context = LocalContext.current
     val connect = rememberConnect()
     val bluetoothOn by app.bluetoothOn.collectAsStateWithLifecycle()
@@ -238,7 +241,7 @@ private fun Banners(app: App) {
         asked++
         permissions.launch(
             buildList {
-                if (Build.VERSION.SDK_INT >= 31) add(Manifest.permission.BLUETOOTH_CONNECT)
+                if (Build.VERSION.SDK_INT >= 31) addAll(ChatService.searchPermissions)
                 if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
             }.toTypedArray()
         )
@@ -255,7 +258,36 @@ private fun Banners(app: App) {
         Banner("Bluetooth jest wyłączony. Tryb samolotowy zostaw włączony, Bluetooth można włączyć osobno.", "Włącz Bluetooth") {
             enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
         }
-    } else BatteryBanner()
+    } else {
+        if (unmet.isNotEmpty()) FindBanner(session, unmet)
+        BatteryBanner()
+    }
+}
+
+/** Kod QR przekazał klucz, ale telefony jeszcze się nie połączyły. */
+@Composable
+private fun FindBanner(session: Session, unmet: List<Member>) {
+    val context = LocalContext.current
+    val searching by session.bt.searching.collectAsStateWithLifecycle()
+    var started by rememberSaveable { mutableStateOf(false) }
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (ChatService.canSearch(context)) session.bt.search()
+        else Toast.makeText(context, "Bez tej zgody sparuj telefony ręcznie w ustawieniach Bluetooth", Toast.LENGTH_LONG).show()
+    }
+    val search = {
+        started = true
+        if (ChatService.canSearch(context)) session.bt.search() else permissions.launch(ChatService.searchPermissions.toTypedArray())
+    }
+    LaunchedEffect(Unit) {
+        // Usługa Bluetooth potrzebuje chwili na start.
+        delay(1500)
+        if (!started) search()
+    }
+    Banner(
+        "Jeszcze nie połączono z: ${unmet.joinToString { it.name }}. Na tamtym telefonie otwórz „Dodaj osobę” i zezwól na widoczność. " +
+            "Gdy pojawi się pytanie o parowanie, potwierdź je na obu telefonach.",
+        if (searching) "Szukam telefonu…" else "Szukaj telefonu", enabled = !searching, onClick = search,
+    )
 }
 
 @SuppressLint("BatteryLife") // Aplikacja instalowana ręcznie; bez tego telefon usypia łączność.
@@ -278,14 +310,46 @@ private fun BatteryBanner() {
 @Composable
 fun AddPersonScreen(app: App, back: () -> Unit) {
     val context = LocalContext.current
-    val invite by load<String?>(null) { app.invite() }
+    val version by app.version.collectAsStateWithLifecycle()
+    val online by app.online.collectAsStateWithLifecycle()
+    val connected by load(emptyList<String>(), version, online) {
+        app.session?.store?.members().orEmpty().filter { it.id in online }.map { it.name }
+    }
+    var refresh by remember { mutableIntStateOf(0) }
+    val invite by load<String?>(null, refresh) { app.invite() }
+    var visible by rememberSaveable { mutableStateOf(false) }
+    val discoverable = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        visible = it.resultCode != Activity.RESULT_CANCELED
+        app.refreshBluetooth()
+    }
+    val show = {
+        discoverable.launch(
+            Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 300)
+        )
+    }
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        refresh++ // Nazwa telefonu w kodzie wymaga zgody.
+        if (ChatService.hasPermission(context)) show()
+    }
+    val makeVisible = {
+        if (Build.VERSION.SDK_INT < 31 || ChatService.canSearch(context)) show()
+        else permissions.launch(ChatService.searchPermissions.toTypedArray())
+    }
+    var asked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!asked) {
+            asked = true
+            makeVisible()
+        }
+    }
     Scaffold(topBar = { TopAppBar({ Text("Dodaj osobę") }, navigationIcon = { BackButton(back) }) }) { inner ->
         Column(
             Modifier.padding(inner).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
             Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally,
         ) {
-            Step("1. Sparujcie telefony", "Otwórzcie ustawienia Bluetooth na obu telefonach i połączcie je ze sobą. Robi się to raz.")
-            OutlinedButton({ context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }) { Text("Otwórz ustawienia Bluetooth") }
+            Step("1. Pokaż ten telefon", "Zezwól na widoczność, żeby nowy telefon mógł go znaleźć. Trwa to 5 minut.")
+            if (visible) Text("Telefon jest widoczny", color = OnlineGreen, fontWeight = FontWeight.SemiBold)
+            else OutlinedButton(makeVisible) { Text("Zezwól na widoczność") }
             Step("2. Zeskanujcie kod", "Na nowym telefonie wpisz imię, wybierz „Dołącz, skanując kod” i skieruj aparat tutaj.")
             invite?.let { text ->
                 val qr = remember(text) { Photos.qr(text).asImageBitmap() }
@@ -294,6 +358,12 @@ fun AddPersonScreen(app: App, back: () -> Unit) {
                     filterQuality = FilterQuality.None,
                 )
             }
+            Step("3. Potwierdźcie parowanie", "Pytanie pojawi się na obu telefonach. Zostań na tym ekranie, aż zobaczysz połączenie.")
+            Text(
+                if (connected.isEmpty()) "Czekam na połączenie…" else "Połączono: ${connected.joinToString()}",
+                color = if (connected.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else OnlineGreen, fontWeight = FontWeight.SemiBold,
+            )
+            TextButton({ context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }) { Text("Nie działa? Sparuj ręcznie") }
             Text(
                 "Pokazuj ten kod tylko rodzinie. Kto go zeskanuje, może dołączyć i czytać rozmowę grupową.",
                 style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
@@ -346,6 +416,11 @@ fun SettingsScreen(app: App, session: Session, back: () -> Unit) {
                     Header("Dziennik połączeń")
                     TextButton(connect, Modifier.padding(end = 8.dp)) { Text("Połącz teraz") }
                 }
+            }
+            if (log.isNotEmpty()) item {
+                TextButton({
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Dziennik", log.joinToString("\n")))
+                }, Modifier.padding(horizontal = 4.dp)) { Text("Kopiuj dziennik") }
             }
             if (log.isEmpty()) item { Text("Pusto", Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(log) { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall) }

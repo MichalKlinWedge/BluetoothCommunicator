@@ -53,7 +53,7 @@ class ScreensTest {
 
     @Before
     fun phoneIsReady() {
-        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.POST_NOTIFICATIONS)
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.POST_NOTIFICATIONS)
         shadowOf(app.getSystemService(BluetoothManager::class.java).adapter).setState(BluetoothAdapter.STATE_ON)
         app.refreshBluetooth()
     }
@@ -92,7 +92,8 @@ class ScreensTest {
         startFamily()
         val s = app.session!!
         listOf(ania, babcia).forEach { s.engine.addMember(Member(it.id, it.name, it.publicKey, 1)) }
-        waitText("Babcia Zosia")
+        waitText("Jeszcze nie połączono z: Ania, Babcia Zosia")
+        shot("2b-szukanie")
         val t = System.currentTimeMillis()
         val file = File(app.cacheDir, "widok.jpg").apply { writeBytes(landscape()) }
         val p = Photos.prepare(app, Uri.fromFile(file))

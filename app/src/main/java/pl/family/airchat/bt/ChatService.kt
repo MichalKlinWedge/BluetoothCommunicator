@@ -85,6 +85,13 @@ class ChatService : Service() {
         fun hasPermission(context: Context) = Build.VERSION.SDK_INT < 31 ||
             context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
+        /** Uprawnienia do wyszukiwania i pokazywania telefonu; od Androida 12 to jedno pytanie z CONNECT. */
+        val searchPermissions: List<String> =
+            if (Build.VERSION.SDK_INT >= 31) listOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_ADVERTISE)
+            else listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+
+        fun canSearch(context: Context) = searchPermissions.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
         /** Wywoływać tylko, gdy aplikacja jest na ekranie. */
         fun start(context: Context) {
             if (hasPermission(context)) context.startForegroundService(Intent(context, ChatService::class.java))
