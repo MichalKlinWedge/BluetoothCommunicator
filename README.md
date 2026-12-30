@@ -1,0 +1,33 @@
+# Rodzinny Czat
+
+Komunikator na Androida 10+ działający przez Bluetooth, bez internetu: rozmowa grupowa, rozmowy prywatne i zdjęcia.
+Aplikacja nie ma uprawnienia `INTERNET`.
+
+## Przygotowanie w domu
+
+1. Zainstaluj `RodzinnyCzat.apk` na wszystkich telefonach.
+2. Jedna osoba wybiera „Załóż rodzinę”.
+3. Każdy kolejny telefon: sparuj go z telefonem z rodziny w ustawieniach Bluetooth, potem „Dołącz, skanując kod”.
+4. Na każdym telefonie zgódź się na wyłączenie oszczędzania baterii.
+5. Włącz tryb samolotowy, włącz z powrotem Bluetooth i wyślij próbną wiadomość oraz zdjęcie.
+
+Jeśli któreś dwa telefony nie widzą się bezpośrednio, sparuj je ze sobą ręcznie.
+Przebieg połączeń i prędkość zdjęć pokazuje Ustawienia → Dziennik połączeń.
+
+## Budowanie
+
+```
+gradlew :app:testDebugUnitTest :app:assembleRelease
+```
+
+APK jest podpisany kluczem debug z `~/.android/debug.keystore`. Zachowaj ten plik: bez niego
+nowa wersja nie zainstaluje się na starej i trzeba będzie usunąć rozmowy.
+
+## Kod
+
+- `core/` – protokół, szyfrowanie, baza i synchronizacja; nie zna Bluetooth, testowany na gniazdach TCP.
+- `bt/` – połączenia RFCOMM, usługa w tle, powiadomienia.
+- `ui/` – ekrany.
+
+Klucz rodziny z kodu QR szyfruje każde połączenie. Rozmowy prywatne są dodatkowo szyfrowane dla odbiorcy
+(ECDH P-256 + AES-GCM), więc telefon pośredniczący ich nie odczyta. Pośrednik widzi, kto do kogo pisze.

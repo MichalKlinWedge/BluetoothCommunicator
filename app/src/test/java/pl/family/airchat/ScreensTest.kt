@@ -1,0 +1,152 @@
+package pl.family.airchat
+
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.net.Uri
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import pl.family.airchat.core.Body
+import pl.family.airchat.core.Crypto
+import pl.family.airchat.core.Envelope
+import pl.family.airchat.core.GROUP
+import pl.family.airchat.core.Have
+import pl.family.airchat.core.Identity
+import pl.family.airchat.core.Member
+import pl.family.airchat.core.Photo
+import pl.family.airchat.ui.Photos
+import java.io.File
+
+/** Przechodzi przez prawdziwe ekrany i zapisuje ich obrazy w build/ekrany. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "pl-w400dp-h800dp-port-xhdpi")
+class ScreensTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    private val app get() = RuntimeEnvironment.getApplication() as App
+    private val ania = Identity.create("Ania")
+    private val babcia = Identity.create("Babcia Zosia")
+
+    @Before
+    fun phoneIsReady() {
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.POST_NOTIFICATIONS)
+        shadowOf(app.getSystemService(BluetoothManager::class.java).adapter).setState(BluetoothAdapter.STATE_ON)
+        app.refreshBluetooth()
+    }
+
+    private fun shot(name: String) {
+        rule.waitForIdle()
+        val view = rule.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        rule.runOnUiThread { view.draw(Canvas(bitmap)) }
+        File("build/ekrany").mkdirs()
+        File("build/ekrany/$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun waitText(text: String) =
+        rule.waitUntil(10_000) { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun landscape(): ByteArray {
+        val bitmap = Bitmap.createBitmap(3000, 2000, Bitmap.Config.ARGB_8888)
+        Canvas(bitmap).drawPaint(Paint().apply {
+            shader = LinearGradient(0f, 0f, 0f, 2000f, intArrayOf(0xFF2A6FB5.toInt(), 0xFFF6C28B.toInt(), 0xFF49637A.toInt()), null, Shader.TileMode.CLAMP)
+        })
+        return java.io.ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray()
+    }
+
+    private fun startFamily() {
+        rule.onNodeWithText("Załóż rodzinę").assertIsNotEnabled()
+        rule.onNode(hasSetTextAction()).performTextInput("Tata")
+        shot("1-start")
+        rule.onNodeWithText("Załóż rodzinę").performClick()
+        waitText("Nie ma tu jeszcze nikogo")
+        shot("2-pusta-lista")
+    }
+
+    @Test
+    fun wholeFlow() {
+        startFamily()
+        val s = app.session!!
+        listOf(ania, babcia).forEach { s.engine.addMember(Member(it.id, it.name, it.publicKey, 1)) }
+        waitText("Babcia Zosia")
+        val t = System.currentTimeMillis()
+        val file = File(app.cacheDir, "widok.jpg").apply { writeBytes(landscape()) }
+        val p = Photos.prepare(app, Uri.fromFile(file))
+        assertEquals(1600, p.width)
+        assertTrue("Zdjęcie: ${p.jpeg.size}, miniatura: ${p.thumb.size}", p.jpeg.size < 400 * 1024 && p.thumb.size < 8 * 1024)
+        val key = Crypto.randomBytes(32)
+        val blob = s.blobs.put(Crypto.seal(key, p.jpeg))
+        fun incoming(who: Identity, seq: Long, body: Body, blobId: String = "") = body.encode().let {
+            s.store.insert(Envelope(who.id, seq, GROUP, t - 60_000 + seq, t - 60_000, blobId, if (blobId.isEmpty()) 0 else s.blobs.size(blobId), it), it)
+        }
+        incoming(babcia, 1, Body("Siedzę w 14C, macie coś do jedzenia?"))
+        incoming(ania, 2, Body("Widok z mojego okna", Photo(key, p.width, p.height, p.thumb)), blob)
+        app.onOnline(setOf(ania.id))
+        app.onChanged()
+        waitText("Widok z mojego okna")
+        assertEquals(2, s.store.unreadCounts()[GROUP])
+        shot("3-lista")
+
+        rule.onNodeWithText("Rodzina").performClick()
+        waitText("Siedzę w 14C")
+        rule.onNode(hasSetTextAction()).performTextInput("Mam kanapki, zaraz podam")
+        rule.onNodeWithContentDescription("Wyślij").performClick()
+        waitText("Mam kanapki")
+        waitText("czeka na zasięg")
+        s.store.mergeHaves(listOf(Have(ania.id, s.engine.me.id, 1)))
+        app.onChanged()
+        waitText("dostarczone 1 z 2")
+        rule.waitUntil(10_000) { s.store.unreadCounts().isEmpty() }
+        app.onTransfer(blob, 45)
+        waitText("Odbieranie 45%")
+        shot("4-rozmowa")
+        app.onTransfer(blob, null)
+
+        val photo = s.store.conversation(GROUP, 10).first { it.body.photo != null }
+        assertNotNull(Photos.load(s.blobs, photo, 900))
+        rule.waitUntil(10_000) {
+            runCatching { rule.onNodeWithContentDescription("Zdjęcie").performClick() }
+            rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Zapisz w galerii")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitUntil(10_000) { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Zdjęcie")).fetchSemanticsNodes().isNotEmpty() }
+        shot("5-zdjecie")
+        rule.onNodeWithContentDescription("Wstecz").performClick()
+        waitText("Siedzę w 14C")
+        rule.onNodeWithContentDescription("Wstecz").performClick()
+
+        waitText("Rodzinny Czat")
+        rule.onNodeWithContentDescription("Dodaj osobę").performClick()
+        waitText("Zeskanujcie kod")
+        rule.waitUntil(10_000) { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Kod zaproszenia")).fetchSemanticsNodes().isNotEmpty() }
+        shot("6-dodaj")
+        rule.onNodeWithContentDescription("Wstecz").performClick()
+        rule.onNodeWithContentDescription("Ustawienia").performClick()
+        waitText("Dziennik połączeń")
+        rule.onNodeWithText("Połącz teraz").assertIsDisplayed()
+        shot("7-ustawienia")
+    }
+}
