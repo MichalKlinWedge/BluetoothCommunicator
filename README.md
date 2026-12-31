@@ -1,6 +1,6 @@
 # Rodzinny Czat
 
-Komunikator na Androida 10+ działający przez Bluetooth, bez internetu: rozmowa grupowa, rozmowy prywatne i zdjęcia.
+Komunikator na Androida 8+ działający przez Bluetooth, bez internetu: rozmowa grupowa, rozmowy prywatne i zdjęcia.
 Rozmowy i zdjęcia nigdy nie trafiają do internetu. Sieć służy tylko do pobierania aktualizacji aplikacji z GitHuba.
 
 ## Przygotowanie w domu

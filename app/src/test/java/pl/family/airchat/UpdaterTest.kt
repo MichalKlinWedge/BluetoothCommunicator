@@ -20,7 +20,7 @@ import java.net.InetSocketAddress
 import kotlin.random.Random
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class)
+@Config(sdk = [26, 34], application = Application::class)
 class UpdaterTest {
     private val context = RuntimeEnvironment.getApplication()
     private val apk = Random.nextBytes(300_000)

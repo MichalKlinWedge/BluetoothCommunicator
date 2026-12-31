@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.Build
+import androidx.annotation.RequiresApi
 import pl.family.airchat.MainActivity
 import pl.family.airchat.R
 import pl.family.airchat.core.ChatMessage
@@ -47,12 +49,7 @@ class Notifier(private val context: Context) {
 
     fun showMessages(conv: String, unread: List<ChatMessage>, names: Map<String, String>) {
         if (unread.isEmpty()) return
-        val style = Notification.MessagingStyle(Person.Builder().setName("Ja").build())
-        if (conv == GROUP) style.setConversationTitle("Rodzina").setGroupConversation(true)
-        unread.forEach { m ->
-            val sender = Person.Builder().setName(names[m.author] ?: "Ktoś").setKey(m.author).build()
-            style.addMessage(preview(m), m.wallTs, sender)
-        }
+        val style = if (Build.VERSION.SDK_INT >= 28) style(conv, unread, names) else styleBefore28(conv, unread, names)
         manager.notify(
             conv, MESSAGE_ID,
             Notification.Builder(context, MESSAGES)
@@ -63,6 +60,25 @@ class Notifier(private val context: Context) {
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .build(),
         )
+    }
+
+    @RequiresApi(28)
+    private fun style(conv: String, unread: List<ChatMessage>, names: Map<String, String>): Notification.MessagingStyle {
+        val style = Notification.MessagingStyle(Person.Builder().setName("Ja").build())
+        if (conv == GROUP) style.setConversationTitle("Rodzina").setGroupConversation(true)
+        unread.forEach { m ->
+            val sender = Person.Builder().setName(names[m.author] ?: "Ktoś").setKey(m.author).build()
+            style.addMessage(preview(m), m.wallTs, sender)
+        }
+        return style
+    }
+
+    @Suppress("DEPRECATION")
+    private fun styleBefore28(conv: String, unread: List<ChatMessage>, names: Map<String, String>): Notification.MessagingStyle {
+        val style = Notification.MessagingStyle("Ja")
+        if (conv == GROUP) style.setConversationTitle("Rodzina")
+        unread.forEach { m -> style.addMessage(preview(m), m.wallTs, names[m.author] ?: "Ktoś") }
+        return style
     }
 
     fun cancel(conv: String) = manager.cancel(conv, MESSAGE_ID)

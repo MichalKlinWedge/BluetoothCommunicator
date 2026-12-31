@@ -15,7 +15,7 @@ import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-/** ECDH P-256 (dostępne na każdym Androidzie 10+), HKDF-SHA256 i AES-256-GCM. */
+/** ECDH P-256 (dostępne na każdym Androidzie 8+), HKDF-SHA256 i AES-256-GCM. */
 object Crypto {
     private const val NONCE = 12
     private val random = SecureRandom()

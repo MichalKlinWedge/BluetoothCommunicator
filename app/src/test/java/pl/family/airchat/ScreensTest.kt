@@ -9,6 +9,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.net.Uri
+import android.os.Build
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
@@ -44,7 +45,7 @@ import java.io.File
 /** Przechodzi przez prawdziwe ekrany i zapisuje ich obrazy w build/ekrany. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "pl-w400dp-h800dp-port-xhdpi")
+@Config(sdk = [26, 34], qualifiers = "pl-w400dp-h800dp-port-xhdpi")
 class ScreensTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
     private val app get() = RuntimeEnvironment.getApplication() as App
@@ -53,7 +54,8 @@ class ScreensTest {
 
     @Before
     fun phoneIsReady() {
-        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.POST_NOTIFICATIONS)
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.POST_NOTIFICATIONS,
+            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         shadowOf(app.getSystemService(BluetoothManager::class.java).adapter).setState(BluetoothAdapter.STATE_ON)
         app.refreshBluetooth()
     }
@@ -63,8 +65,8 @@ class ScreensTest {
         val view = rule.activity.window.decorView
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         rule.runOnUiThread { view.draw(Canvas(bitmap)) }
-        File("build/ekrany").mkdirs()
-        File("build/ekrany/$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val dir = File("build/ekrany/api${Build.VERSION.SDK_INT}").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     private fun waitText(text: String) =

@@ -28,7 +28,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /** Wyszukiwanie po zeskanowaniu kodu: parujemy tylko telefon z kodu, nigdy obcego. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class)
+@Config(sdk = [26, 34], application = Application::class)
 class SearchTest {
     @Test
     fun findsAndPairsOnlyInviter() {

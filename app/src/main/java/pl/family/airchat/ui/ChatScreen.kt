@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -325,6 +326,19 @@ fun PhotoScreen(app: App, session: Session, key: String, back: () -> Unit) {
     val bitmap by load<androidx.compose.ui.graphics.ImageBitmap?>(null, message) {
         message?.let { Photos.load(session.blobs, it, 1600)?.asImageBitmap() }
     }
+    val save = {
+        message?.let { m ->
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { Photos.saveToGallery(app, session.blobs, m) }
+                Toast.makeText(context, if (ok) "Zapisano w galerii" else "Nie udało się zapisać", Toast.LENGTH_SHORT).show()
+            }
+        }
+        Unit
+    }
+    val storage = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) save()
+        else Toast.makeText(context, "Bez zgody na dostęp do plików nie można zapisać zdjęcia", Toast.LENGTH_LONG).show()
+    }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     Box(
@@ -345,11 +359,9 @@ fun PhotoScreen(app: App, session: Session, key: String, back: () -> Unit) {
         Row(Modifier.fillMaxWidth().systemBarsPadding().padding(4.dp), Arrangement.SpaceBetween) {
             IconButton(back) { Icon(painterResource(R.drawable.ic_back), "Wstecz", tint = Color.White) }
             IconButton({
-                val m = message ?: return@IconButton
-                scope.launch {
-                    val ok = withContext(Dispatchers.IO) { Photos.saveToGallery(app, session.blobs, m) }
-                    Toast.makeText(context, if (ok) "Zapisano w galerii" else "Nie udało się zapisać", Toast.LENGTH_SHORT).show()
-                }
+                val permission = Manifest.permission.WRITE_EXTERNAL_STORAGE
+                val allowed = Build.VERSION.SDK_INT >= 29 || context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+                if (allowed) save() else storage.launch(permission)
             }) { Icon(painterResource(R.drawable.ic_download), "Zapisz w galerii", tint = Color.White) }
         }
     }

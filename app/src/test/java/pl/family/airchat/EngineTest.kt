@@ -34,7 +34,7 @@ import kotlin.random.Random
 
 /** Kilka „telefonów” połączonych gniazdami TCP zamiast Bluetooth; reszta kodu jest prawdziwa. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class)
+@Config(sdk = [26, 34], application = Application::class)
 class EngineTest {
     private val family = Crypto.randomBytes(32)
     private val phones = CopyOnWriteArrayList<Phone>()

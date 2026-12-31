@@ -14,6 +14,7 @@ import android.content.IntentFilter
 import android.location.LocationManager
 import android.os.Build
 import android.os.SystemClock
+import androidx.core.location.LocationManagerCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import pl.family.airchat.core.Engine
 import pl.family.airchat.core.Store
@@ -244,7 +245,7 @@ class BtManager(
             val started = synchronized(dialLock) { adapter!!.startDiscovery() }
             if (!started) {
                 val location = context.getSystemService(LocationManager::class.java)
-                if (Build.VERSION.SDK_INT < 31 && !location.isLocationEnabled) log("Włącz lokalizację w telefonie. Ten Android wymaga jej do wyszukiwania.")
+                if (Build.VERSION.SDK_INT < 31 && !LocationManagerCompat.isLocationEnabled(location)) log("Włącz lokalizację w telefonie. Ten Android wymaga jej do wyszukiwania.")
                 else log("Telefon odmówił wyszukiwania")
                 SystemClock.sleep(3000)
             } else done.await(15, TimeUnit.SECONDS)

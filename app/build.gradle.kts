@@ -9,10 +9,10 @@ android {
 
     defaultConfig {
         applicationId = "pl.family.airchat"
-        minSdk = 29
+        minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
     buildTypes {
         release {
@@ -29,7 +29,7 @@ android {
     testOptions.unitTests {
         isIncludeAndroidResources = true
         // Klasy testów są niezależne, więc biegną równolegle.
-        all { it.maxParallelForks = 2 }
+        all { it.maxParallelForks = 4 }
     }
 }
 

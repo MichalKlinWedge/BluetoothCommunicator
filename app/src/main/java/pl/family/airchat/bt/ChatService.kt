@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -56,8 +57,8 @@ class ChatService : Service() {
             return START_NOT_STICKY
         }
         try {
-            startForeground(
-                Notifier.SERVICE_ID, app.notifier.serviceNotification(app.online.value.size),
+            ServiceCompat.startForeground(
+                this, Notifier.SERVICE_ID, app.notifier.serviceNotification(app.online.value.size),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
             )
         } catch (e: Exception) {
