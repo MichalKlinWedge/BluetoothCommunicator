@@ -131,7 +131,11 @@ fun OnboardingScreen(app: App) {
     }
 }
 
-private class HomeData(val members: List<Member>, val unread: Map<String, Int>, val last: Map<String, ChatMessage>)
+private class HomeData(
+    val members: List<Member>, val unread: Map<String, Int>, val last: Map<String, ChatMessage>,
+    /** Kiedy kto był ostatnio w zasięgu. */
+    val seen: Map<String, Long>,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -142,7 +146,7 @@ fun HomeScreen(app: App, session: Session, open: (String) -> Unit) {
     val data by load<HomeData?>(null, version) {
         val members = session.store.members(includeHidden = false).filter { it.id != me.id }
         val last = (members.map { it.id } + GROUP).mapNotNull { c -> session.store.conversation(c, 1).firstOrNull()?.let { c to it } }.toMap()
-        HomeData(members, session.store.unreadCounts(), last)
+        HomeData(members, session.store.unreadCounts(), last, session.store.statuses().filter { it.seen > 0 }.associate { it.id to it.seen })
     }
     Scaffold(topBar = {
         TopAppBar(
@@ -157,7 +161,7 @@ fun HomeScreen(app: App, session: Session, open: (String) -> Unit) {
         val names = d.members.associate { it.id to it.name }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = inner) {
             item { UpdateBanner(app.updater) }
-            item { Banners(app, session, d.members.filter { it.address.isEmpty() && it.id !in online }) }
+            item { Banners(app, session, d.members.filter { it.address.isEmpty() && it.id !in online }, d.members.isNotEmpty()) }
             item {
                 val near = d.members.count { it.id in online }
                 ConversationRow(
@@ -169,7 +173,7 @@ fun HomeScreen(app: App, session: Session, open: (String) -> Unit) {
                 ConversationRow(
                     m.id, m.name, m.id in online,
                     d.last[m.id]?.let { preview(it, me.id, names, group = false) } ?: if (m.id in online) "W zasięgu" else "Poza zasięgiem",
-                    d.last[m.id], d.unread[m.id] ?: 0,
+                    d.last[m.id], d.unread[m.id] ?: 0, d.seen[m.id].takeIf { m.id !in online },
                 ) { open("chat:${m.id}") }
             }
             if (d.members.isEmpty()) item {
@@ -186,7 +190,7 @@ private fun preview(m: ChatMessage, me: String, names: Map<String, String>, grou
 
 @Composable
 private fun ConversationRow(
-    id: String, name: String, online: Boolean, subtitle: String, last: ChatMessage?, unread: Int, onClick: () -> Unit,
+    id: String, name: String, online: Boolean, subtitle: String, last: ChatMessage?, unread: Int, seen: Long? = null, onClick: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
@@ -200,6 +204,10 @@ private fun ConversationRow(
                 fontWeight = if (unread > 0) FontWeight.SemiBold else null,
                 color = if (unread > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (seen != null) Text(
+                "Ostatnio w zasięgu: ${moment(seen)}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (last != null) Text(time(last.wallTs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -212,14 +220,19 @@ private fun ConversationRow(
 }
 
 @Composable
-private fun Banner(text: String, action: String, enabled: Boolean = true, onClick: () -> Unit) {
+fun Banner(
+    text: String, action: String, enabled: Boolean = true, dismiss: String? = null, onDismiss: () -> Unit = {}, onClick: () -> Unit,
+) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.secondaryContainer).padding(16.dp),
     ) {
         Text(text, color = MaterialTheme.colorScheme.onSecondaryContainer)
         Spacer(Modifier.height(10.dp))
-        Button(onClick, enabled = enabled) { Text(action) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick, enabled = enabled) { Text(action) }
+            if (dismiss != null) TextButton(onDismiss) { Text(dismiss) }
+        }
     }
 }
 
@@ -266,9 +279,9 @@ private fun UpdateSettings(updater: Updater) {
     }
 }
 
-/** Uprawnienia, włączenie Bluetooth i pierwsze połączenie z osobami [unmet]. */
+/** Uprawnienia, włączenie Bluetooth, pierwsze połączenie z osobami [unmet], a gdy jest już [family], pytanie o położenie. */
 @Composable
-private fun Banners(app: App, session: Session, unmet: List<Member>) {
+private fun Banners(app: App, session: Session, unmet: List<Member>, family: Boolean) {
     val context = LocalContext.current
     val connect = rememberConnect()
     val bluetoothOn by app.bluetoothOn.collectAsStateWithLifecycle()
@@ -305,7 +318,7 @@ private fun Banners(app: App, session: Session, unmet: List<Member>) {
             enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
         }
     } else {
-        if (unmet.isNotEmpty()) FindBanner(session, unmet)
+        if (unmet.isNotEmpty()) FindBanner(session, unmet) else if (family) LocationBanner(app)
         BatteryBanner()
     }
 }
@@ -450,6 +463,7 @@ fun SettingsScreen(app: App, session: Session, back: () -> Unit) {
             }
             item { BatteryBanner() }
             item { Column { UpdateSettings(app.updater) } }
+            item { Column { Header("Położenie"); LocationSettings(app) } }
             item { Header("Osoby") }
             items(members, key = { it.first.id }) { (m, visible) ->
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {

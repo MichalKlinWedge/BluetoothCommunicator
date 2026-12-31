@@ -89,6 +89,22 @@ class ChatMessage(
 /** Potwierdzenie: [device] ma wszystkie wiadomości [author] do numeru [seq] włącznie. */
 data class Have(val device: String, val author: String, val seq: Long)
 
+/**
+ * Kiedy telefon [id] był ostatnio w zasięgu kogoś z rodziny i gdzie był według GPS.
+ * [seen] ustala ten, kto miał z nim połączenie; położenie podaje wyłącznie sam telefon.
+ * [locTs] bez współrzędnych oznacza, że właściciel wycofał udostępnianie.
+ */
+data class Status(
+    val id: String,
+    val seen: Long = 0,
+    val locTs: Long = 0,
+    val lat: Double = Double.NaN,
+    val lon: Double = Double.NaN,
+    val accuracy: Float = 0f,
+) {
+    val hasLocation get() = !lat.isNaN() && !lon.isNaN()
+}
+
 /** Kod QR zaproszenia. [phoneName] to nazwa Bluetooth, po której nowy telefon znajdzie zapraszający. */
 class Invite(val familyKey: ByteArray, val member: Member, val phoneName: String = "") {
     fun encode() = PREFIX + Crypto.b64(bytes { write(familyKey); member(member); writeUTF(phoneName) })

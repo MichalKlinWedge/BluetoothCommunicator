@@ -16,10 +16,14 @@ import pl.family.airchat.core.BlobStore
 import pl.family.airchat.core.ChatMessage
 import pl.family.airchat.core.Crypto
 import pl.family.airchat.core.Engine
+import pl.family.airchat.core.Frame
 import pl.family.airchat.core.GROUP
 import pl.family.airchat.core.Have
 import pl.family.airchat.core.Identity
 import pl.family.airchat.core.Invite
+import pl.family.airchat.core.Member
+import pl.family.airchat.core.SecureLink
+import pl.family.airchat.core.Status
 import pl.family.airchat.core.Store
 import java.io.File
 import java.io.FilterOutputStream
@@ -215,6 +219,73 @@ class EngineTest {
         assertTrue(a.online.isEmpty() && x.online.isEmpty())
         assertEquals(1, x.store.members().size)
         assertTrue(x.texts(GROUP).isEmpty())
+    }
+
+    @Test
+    fun lastSeenAndLocationReachEveryone() {
+        val (a, b, c) = listOf("Ania", "Bartek", "Celina").map { Phone(it) }
+        link(b, c)
+        val start = System.currentTimeMillis()
+        val cable = link(a, b)
+        // C nie widzi A bezpośrednio, wie o nim od B.
+        until("dostępność przez B") { (c.store.status(a.me.id)?.seen ?: 0) >= start - 1000 }
+        a.engine.setLocation(52.2297, 21.0122, 12f, start)
+        until("położenie przez B") { c.store.status(a.me.id)?.hasLocation == true }
+        assertEquals(Status(a.me.id, 0, start, 52.2297, 21.0122, 12f), c.store.status(a.me.id)!!.copy(seen = 0))
+        cable.cut()
+        until("rozłączenie") { a.online.isEmpty() && a.me.id !in b.online }
+        assertTrue(b.store.status(a.me.id)!!.hasLocation)
+        assertTrue(b.store.status(a.me.id)!!.seen in start - 1000..System.currentTimeMillis())
+        // Wycofanie zgody poza zasięgiem dociera przy następnym połączeniu.
+        a.engine.clearLocation()
+        link(a, b)
+        until("wycofane położenie") { listOf(b, c).none { it.store.status(a.me.id)!!.hasLocation } }
+        assertNull("Nikt nie ustala mojej dostępności za mnie", a.store.status(a.me.id)?.seen?.takeIf { it > 0 })
+    }
+
+    @Test
+    fun phoneWithVersion13GetsNoUnknownFrames() {
+        val a = Phone("Ania")
+        a.engine.setLocation(52.0, 21.0, 5f, System.currentTimeMillis())
+        until("własne położenie") { a.store.status(a.me.id) != null }
+        val old = Identity.create("Stary", family)
+        val hello = Frame.Hello(Member(old.id, old.name, old.publicKey, 1)).encode()
+        val server = ServerSocket(0)
+        val left = Socket("127.0.0.1", server.localPort)
+        val right = server.accept()
+        server.close()
+        thread(isDaemon = true) { runCatching { a.engine.serve(left.getInputStream(), left.getOutputStream(), true, "addr") { left.close() } } }
+        val link = SecureLink(right.getInputStream(), right.getOutputStream(), family, false)
+        link.handshake()
+        link.write(hello.copyOf(hello.size - 4)) // Wersja 1.3 nie wysyła listy funkcji.
+        link.write(Frame.Haves(emptyList()).encode())
+        val types = CopyOnWriteArrayList<Int>()
+        thread(isDaemon = true) { runCatching { while (true) types += link.read()[0].toInt() } }
+        until("połączenie") { old.id in a.online }
+        a.engine.setLocation(53.0, 22.0, 5f, System.currentTimeMillis() + 1)
+        a.engine.sendText(GROUP, "cześć")
+        until("wiadomość") { 4 in types }
+        assertTrue("$types", types.all { it in 1..11 })
+        right.close()
+    }
+
+    @Test
+    fun databaseFrom13IsUpgraded() {
+        val app = RuntimeEnvironment.getApplication()
+        val me = Identity.create("Ania")
+        // SQLiteOpenHelper na Androidzie 8 nie jest AutoCloseable, stąd close() zamiast use.
+        Store(app, me.id, "old.db").let {
+            it.mergeMember(Member(me.id, me.name, me.publicKey, 1))
+            it.writableDatabase.execSQL("DROP TABLE status")
+            it.writableDatabase.version = 1
+            it.close()
+        }
+        Store(app, me.id, "old.db").let {
+            assertEquals("Ania", it.member(me.id)!!.name)
+            assertEquals(5L, it.mergeStatus(Status("x", seen = 5))!!.seen)
+            assertNull(it.mergeStatus(Status("x", seen = 20), seenStep = 30))
+            it.close()
+        }
     }
 
     @Test

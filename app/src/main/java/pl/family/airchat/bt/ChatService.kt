@@ -16,6 +16,7 @@ import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import pl.family.airchat.App
 
@@ -46,6 +47,9 @@ class ChatService : Service() {
         scope.launch {
             app.online.collect { if (isForeground) app.notifier.updateService(it.size) }
         }
+        scope.launch {
+            combine(app.online, app.locator.sharing) { online, _ -> online.isNotEmpty() }.collect(app.locator::update)
+        }
     }
 
     private var isForeground = false
@@ -57,10 +61,7 @@ class ChatService : Service() {
             return START_NOT_STICKY
         }
         try {
-            ServiceCompat.startForeground(
-                this, Notifier.SERVICE_ID, app.notifier.serviceNotification(app.online.value.size),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
-            )
+            goForeground()
         } catch (e: Exception) {
             // System może odmówić wznowienia w tle; usługa ruszy po otwarciu aplikacji.
             app.onLog("Usługa nie wystartowała: ${e.message}")
@@ -69,11 +70,29 @@ class ChatService : Service() {
         }
         isForeground = true
         session.bt.start()
+        // Zgoda mogła zostać nadana w ustawieniach systemu.
+        app.locator.update(app.online.value.isNotEmpty())
         return START_STICKY
+    }
+
+    private fun goForeground() {
+        val notification = app.notifier.serviceNotification(app.online.value.size)
+        val bluetooth = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        if (app.locator.sharing.value == true && app.locator.allowed) {
+            try {
+                // Bez typu „location” GPS milknie po zgaszeniu ekranu.
+                return ServiceCompat.startForeground(this, Notifier.SERVICE_ID, notification, bluetooth or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            } catch (_: SecurityException) {
+                // Usługa wznowiona przez system w tle nie dostaje lokalizacji, ale łączność ma działać dalej.
+                app.onLog("Lokalizacja ruszy po otwarciu aplikacji")
+            }
+        }
+        ServiceCompat.startForeground(this, Notifier.SERVICE_ID, notification, bluetooth)
     }
 
     override fun onDestroy() {
         scope.cancel()
+        app.locator.stop()
         unregisterReceiver(stateReceiver)
         app.session?.bt?.stop()
         wakeLock?.release()

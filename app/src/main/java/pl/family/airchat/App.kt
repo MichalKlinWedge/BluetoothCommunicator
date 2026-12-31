@@ -25,6 +25,7 @@ class Session(val store: Store, val blobs: BlobStore, val engine: Engine, val bt
 class App : Application(), Engine.Listener {
     lateinit var notifier: Notifier; private set
     lateinit var updater: Updater; private set
+    lateinit var locator: Locator; private set
 
     private val _session = MutableStateFlow<Session?>(null)
     val sessionFlow: StateFlow<Session?> = _session
@@ -46,6 +47,10 @@ class App : Application(), Engine.Listener {
         super.onCreate()
         notifier = Notifier(this)
         updater = Updater(this)
+        locator = Locator(this, ::onLog) { l, ts ->
+            // Odczyt mógł czekać w kolejce, gdy właściciel wyłączał udostępnianie.
+            if (locator.sharing.value == true) session?.engine?.setLocation(l.latitude, l.longitude, l.accuracy, ts)
+        }
         refreshBluetooth()
         loadIdentity()?.let(::open)
     }
@@ -66,6 +71,12 @@ class App : Application(), Engine.Listener {
         val engine = session?.engine ?: return
         val me = engine.me
         engine.rename(Identity(name, me.publicKey, me.privateKey, me.familyKey).also(::save))
+    }
+
+    /** Wyłączenie usuwa położenie także z telefonów rodziny. */
+    fun shareLocation(on: Boolean) {
+        locator.setSharing(on)
+        if (!on) session?.engine?.clearLocation()
     }
 
     fun invite(): String? = session?.let { s ->

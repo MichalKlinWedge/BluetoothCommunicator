@@ -77,6 +77,7 @@ import pl.family.airchat.R
 import pl.family.airchat.Session
 import pl.family.airchat.core.ChatMessage
 import pl.family.airchat.core.GROUP
+import pl.family.airchat.core.Status
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -90,9 +91,14 @@ private val DAY = DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("p
 private fun local(ts: Long) = Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault())
 fun time(ts: Long): String = if (local(ts).toLocalDate() == LocalDate.now()) HOUR.format(local(ts)) else DAY.format(local(ts))
 
+/** Data i godzina; dzisiejsza data jest pomijana. */
+fun moment(ts: Long): String = HOUR.format(local(ts)).let { if (local(ts).toLocalDate() == LocalDate.now()) it else "${DAY.format(local(ts))}, $it" }
+
 private class ChatData(
     val messages: List<ChatMessage>,
     val names: Map<String, String>,
+    /** Rozmówca; null w rozmowie grupowej. */
+    val status: Status?,
     /** Autorem jestem ja: ile osób ma już wiadomość o danym numerze. */
     val delivery: (Long) -> String,
 )
@@ -102,7 +108,9 @@ private fun readChat(session: Session, conv: String, limit: Int): ChatData {
     val others = session.store.members(includeHidden = false).map { it.id }.filter { it != me }
     val mine = session.store.haves().filter { it.author == me && it.device != me }.associate { it.device to it.seq }
     fun has(device: String, seq: Long) = (mine[device] ?: 0) >= seq
-    return ChatData(session.store.conversation(conv, limit), session.store.members().associate { it.id to it.name }) { seq ->
+    return ChatData(
+        session.store.conversation(conv, limit), session.store.members().associate { it.id to it.name }, session.store.status(conv),
+    ) { seq ->
         val got = others.count { has(it, seq) }
         when {
             conv != GROUP && has(conv, seq) -> "dostarczone"
@@ -151,7 +159,8 @@ fun ChatScreen(app: App, session: Session, conv: String, back: () -> Unit, openP
                         val near = online.mapNotNull { names[it] }
                         Text(
                             when {
-                                conv != GROUP -> if (conv in online) "w zasięgu" else "poza zasięgiem"
+                                conv in online -> "w zasięgu"
+                                conv != GROUP -> data?.status?.seen?.takeIf { it > 0 }?.let { "ostatnio w zasięgu: ${moment(it)}" } ?: "poza zasięgiem"
                                 near.isEmpty() -> "nikogo w zasięgu"
                                 else -> "w zasięgu: ${near.joinToString()}"
                             },
@@ -163,6 +172,7 @@ fun ChatScreen(app: App, session: Session, conv: String, back: () -> Unit, openP
         )
     }) { inner ->
         Column(Modifier.padding(inner).consumeWindowInsets(inner).imePadding().fillMaxSize()) {
+            data?.status?.takeIf { it.hasLocation }?.let { LocationRow(title, it) }
             val list = rememberLazyListState()
             val messages = data?.messages.orEmpty()
             val newest = messages.firstOrNull()

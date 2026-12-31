@@ -16,6 +16,15 @@ Rozmowy i zdjęcia nigdy nie trafiają do internetu. Sieć służy tylko do pobi
 Jeśli któreś dwa telefony nie widzą się bezpośrednio, sparuj je ze sobą ręcznie.
 Przebieg połączeń i prędkość zdjęć pokazuje Ustawienia → Dziennik połączeń.
 
+## Ostatnia dostępność i położenie
+
+Lista osób i nagłówek rozmowy pokazują, kiedy telefon był ostatnio w zasięgu kogoś z rodziny (z dokładnością do około minuty).
+Rozmowa prywatna pokazuje też ostatnie położenie z GPS; dotknięcie otwiera mapę.
+
+Położenie wysyła tylko telefon, którego właściciel włączył to w aplikacji. GPS pracuje co 2 minuty i tylko wtedy, gdy ktoś jest
+w zasięgu. Położenie widzi cała rodzina, a wyłączenie usuwa je z pozostałych telefonów przy następnym połączeniu.
+Gdy system sam wznowi aplikację w tle, GPS rusza dopiero po jej otwarciu. Potrzebna jest wersja 1.4 na obu telefonach.
+
 ## Aktualizacje
 
 Aplikacja przy otwarciu sprawdza najnowsze wydanie na GitHubie (najwyżej raz na 6 godzin) i przez Wi-Fi sama pobiera APK.

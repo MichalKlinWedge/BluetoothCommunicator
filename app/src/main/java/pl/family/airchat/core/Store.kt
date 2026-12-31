@@ -11,7 +11,7 @@ import android.database.sqlite.SQLiteOpenHelper
  * więc do synchronizacji wystarcza ostatni numer każdego autora.
  */
 class Store(context: Context, private val me: String, name: String = "chat.db") :
-    SQLiteOpenHelper(context, name, null, 1) {
+    SQLiteOpenHelper(context, name, null, 2) {
 
     init { setWriteAheadLoggingEnabled(true) }
 
@@ -30,9 +30,16 @@ class Store(context: Context, private val me: String, name: String = "chat.db") 
         db.execSQL(
             "CREATE TABLE have(device TEXT NOT NULL, author TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(device, author))"
         )
+        createStatus(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createStatus(db)
+    }
+
+    private fun createStatus(db: SQLiteDatabase) = db.execSQL(
+        "CREATE TABLE status(id TEXT PRIMARY KEY, seen INTEGER NOT NULL, locTs INTEGER NOT NULL, lat REAL, lon REAL, accuracy REAL NOT NULL)"
+    )
 
     // --- Członkowie ---
 
@@ -70,6 +77,31 @@ class Store(context: Context, private val me: String, name: String = "chat.db") 
 
     fun setHidden(id: String, hidden: Boolean) {
         writableDatabase.execSQL("UPDATE member SET hidden = ? WHERE id = ?", arrayOf<Any>(if (hidden) 1 else 0, id))
+    }
+
+    // --- Ostatnia dostępność i położenie ---
+
+    fun statuses(): List<Status> = select("SELECT id, seen, locTs, lat, lon, accuracy FROM status") {
+        // SQLite zapisuje NaN jako NULL.
+        fun degrees(column: Int) = if (it.isNull(column)) Double.NaN else it.getDouble(column)
+        Status(it.getString(0), it.getLong(1), it.getLong(2), degrees(3), degrees(4), it.getFloat(5))
+    }
+
+    fun status(id: String): Status? = statuses().firstOrNull { it.id == id }
+
+    /**
+     * Zostawia nowszy czas dostępności i nowsze położenie. Zwraca wynik, jeśli coś się zmieniło.
+     * Czas późniejszy o mniej niż [seenStep] jest pomijany.
+     */
+    fun mergeStatus(s: Status, seenStep: Long = 0): Status? {
+        val old = status(s.id) ?: Status(s.id)
+        val merged = (if (s.locTs > old.locTs) s else old).copy(seen = if (s.seen > old.seen + seenStep) s.seen else old.seen)
+        if (merged == old) return null
+        writableDatabase.execSQL(
+            "INSERT OR REPLACE INTO status VALUES(?, ?, ?, ?, ?, ?)",
+            arrayOf<Any?>(merged.id, merged.seen, merged.locTs, merged.lat.takeIf { merged.hasLocation }, merged.lon.takeIf { merged.hasLocation }, merged.accuracy),
+        )
+        return merged
     }
 
     // --- Wiadomości ---

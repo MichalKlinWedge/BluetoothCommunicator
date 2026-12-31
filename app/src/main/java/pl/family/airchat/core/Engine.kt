@@ -33,6 +33,7 @@ class Engine(
         val link: SecureLink,
         val initiator: Boolean,
         val address: String,
+        val features: Int,
         val closer: () -> Unit,
     ) {
         val id = member.id
@@ -64,6 +65,8 @@ class Engine(
     private val wanted = LinkedHashMap<String, Wanted>()
     private val demand = HashMap<String, MutableSet<Peer>>()
 
+    private var seenSaved = now()
+
     @Volatile var onlineAddresses: Set<String> = emptySet(); private set
     /** Trwa pobieranie zdjęcia, więc warto nie zajmować radia szukaniem nieobecnych. */
     @Volatile var busy = false; private set
@@ -94,6 +97,16 @@ class Engine(
     /** Dodaje osobę z zeskanowanego kodu, zanim dojdzie do pierwszego połączenia. */
     fun addMember(member: Member) = post { mergeMembers(listOf(member), null) }
 
+    /** Położenie tego telefonu z chwili [ts]. */
+    fun setLocation(lat: Double, lon: Double, accuracy: Float, ts: Long) = post { publishLocation(Status(me.id, 0, ts, lat, lon, accuracy)) }
+
+    /** Usuwa moje położenie z tego telefonu i, przy najbliższym połączeniu, z pozostałych. */
+    fun clearLocation() = post {
+        val old = store.status(me.id)
+        // Późniejszy numer niż ostatnie położenie, nawet gdy zegar się cofnął.
+        if (old != null && old.hasLocation) publishLocation(Status(me.id, 0, maxOf(System.currentTimeMillis(), old.locTs + 1)))
+    }
+
     fun disconnectAll() = post { peers.values.toList().forEach { it.close() } }
 
     fun shutdown() {
@@ -113,7 +126,7 @@ class Engine(
             link.write(Frame.Hello(store.member(me.id)!!).encode())
             val hello = Frame.decode(link.read()) as? Frame.Hello ?: throw IOException("Brak powitania")
             if (hello.member.id == me.id) throw IOException("Połączenie z samym sobą")
-            Peer(hello.member, link, initiator, address, closer)
+            Peer(hello.member, link, initiator, address, hello.features, closer)
         } catch (e: Exception) {
             runCatching(closer)
             throw e as? IOException ?: IOException(e)
@@ -157,10 +170,12 @@ class Engine(
         }
         peers[peer.id] = peer
         old?.let(::forget)
+        markSeen(listOf(peer), except = peer)
         publishOnline()
         listener.onLog("Połączono: ${peer.member.name}")
         peer.out.add(Frame.Members(store.members()))
         peer.out.add(Frame.Haves(store.haves()))
+        sendStatuses(peer, store.statuses())
         wanted.forEach { (id, w) -> peer.out.add(Frame.Want(id, w.size)) }
         val known = store.member(peer.id)?.address == peer.address
         mergeMembers(
@@ -176,6 +191,7 @@ class Engine(
         if (peers[peer.id] !== peer) return
         peers.remove(peer.id)
         forget(peer)
+        markSeen(listOf(peer))
         publishOnline()
         listener.onLog("Rozłączono: ${peer.member.name}")
     }
@@ -191,8 +207,39 @@ class Engine(
         listener.onOnline(peers.keys.toSet())
     }
 
+    // --- Ostatnia dostępność i położenie ---
+
+    /** Zapisuje, kiedy ostatnio odezwały się podane telefony, i mówi o tym pozostałym. */
+    private fun markSeen(list: Collection<Peer>, except: Peer? = null) {
+        val changed = list.mapNotNull { store.mergeStatus(Status(it.id, seen = System.currentTimeMillis() - (now() - it.lastRx))) }
+        publishStatuses(changed, except)
+    }
+
+    private fun onStatuses(peer: Peer, list: List<Status>) {
+        val now = System.currentTimeMillis()
+        // Zegar innego telefonu może się spieszyć. Krok ogranicza krążenie prawie takich samych czasów między telefonami.
+        val changed = list.filter { it.id != me.id }.mapNotNull { store.mergeStatus(it.copy(seen = minOf(it.seen, now)), SEEN_STEP_MS) }
+        publishStatuses(changed, except = peer)
+    }
+
+    private fun publishLocation(s: Status) = publishStatuses(listOfNotNull(store.mergeStatus(s)))
+
+    private fun publishStatuses(changed: List<Status>, except: Peer? = null) {
+        if (changed.isEmpty()) return
+        peers.values.forEach { if (it !== except) sendStatuses(it, changed) }
+        listener.onChanged()
+    }
+
+    private fun sendStatuses(peer: Peer, list: List<Status>) {
+        if (list.isNotEmpty() && peer.features and Frame.FEATURE_STATUS != 0) peer.out.add(Frame.Statuses(list))
+    }
+
     private fun tick() {
         val now = now()
+        if (now - seenSaved >= SEEN_EVERY_MS) {
+            seenSaved = now
+            markSeen(peers.values)
+        }
         peers.values.toList().forEach {
             if (now - it.lastRx > DEAD_MS) it.close() else it.out.add(Frame.Ping)
         }
@@ -208,6 +255,7 @@ class Engine(
             Frame.Ping -> peer.out.add(Frame.Pong)
             is Frame.Members -> mergeMembers(f.list, peer)
             is Frame.Haves -> onHaves(peer, f.list)
+            is Frame.Statuses -> onStatuses(peer, f.list)
             is Frame.Msg -> onMessage(peer, f.env)
             is Frame.Want -> onWant(peer, f.id, f.size)
             is Frame.Unwant -> {
@@ -414,6 +462,8 @@ class Engine(
         const val HANDSHAKE_S = 15L
         const val DEAD_MS = 40_000L
         const val STALL_MS = 30_000L
+        const val SEEN_EVERY_MS = 60_000L
+        const val SEEN_STEP_MS = 30_000L
         const val MAX_TEXT = 4000
         const val MAX_BLOB = 8 * 1024 * 1024
     }

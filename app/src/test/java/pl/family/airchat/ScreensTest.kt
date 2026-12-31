@@ -8,8 +8,12 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import android.location.Location
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
+import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
@@ -39,8 +43,11 @@ import pl.family.airchat.core.Have
 import pl.family.airchat.core.Identity
 import pl.family.airchat.core.Member
 import pl.family.airchat.core.Photo
+import pl.family.airchat.core.Status
 import pl.family.airchat.ui.Photos
 import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
 
 /** Przechodzi przez prawdziwe ekrany i zapisuje ich obrazy w build/ekrany. */
 @RunWith(RobolectricTestRunner::class)
@@ -157,4 +164,47 @@ class ScreensTest {
         rule.onNodeWithText("Zainstaluj").assertIsDisplayed()
         shot("8-aktualizacja")
     }
+
+    @Test
+    fun lastSeenAndLocation() {
+        startFamily()
+        val s = app.session!!
+        listOf(ania, babcia).forEach { s.engine.addMember(Member(it.id, it.name, it.publicKey, 1, "00:11:22:33:44:0${it.name.length % 10}", 1)) }
+        val yesterday = LocalDate.now().minusDays(1).atTime(14, 5).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        s.store.mergeStatus(Status(babcia.id, yesterday, yesterday, 52.2297, 21.0122, 12f))
+        app.onOnline(setOf(ania.id))
+        app.onChanged()
+        waitText("Ostatnio w zasięgu:")
+        waitText(", 14:05")
+        waitText("Czy rodzina ma widzieć")
+        shot("9-ostatnio")
+        rule.onNodeWithText("Udostępnij").performClick()
+        rule.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); app.locator.sharing.value == true }
+        // Ktoś jest w zasięgu, więc odczyt z GPS trafia do bazy.
+        rule.runOnUiThread { app.locator.update(true) }
+        val gps = app.getSystemService(LocationManager::class.java)
+        shadowOf(gps).simulateLocation(Location(LocationManager.GPS_PROVIDER).apply {
+            latitude = 50.0; longitude = 20.0; accuracy = 7f
+            time = System.currentTimeMillis(); elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+        })
+        rule.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); s.store.status(s.engine.me.id)?.lat == 50.0 }
+
+        rule.onNodeWithText("Babcia Zosia").performClick()
+        waitText("ostatnio w zasięgu:")
+        waitText("52.22970, 21.01220 · z dokładnością do 12 m")
+        shot("10-polozenie")
+        rule.onNodeWithText("Mapa").performClick()
+        rule.waitForIdle()
+        assertEquals("geo:52.22970,21.01220?q=52.22970,21.01220(Babcia%20Zosia)", shadowOf(app).nextGeoIntent())
+        rule.onNodeWithContentDescription("Wstecz").performClick()
+
+        rule.onNodeWithContentDescription("Ustawienia").performClick()
+        waitText("Udostępniaj rodzinie moje położenie")
+        shot("11-ustawienia-polozenie")
+        rule.runOnUiThread { app.shareLocation(false) }
+        rule.waitUntil(10_000) { s.store.status(s.engine.me.id)?.hasLocation == false }
+    }
+
+    private fun org.robolectric.shadows.ShadowApplication.nextGeoIntent(): String? =
+        generateSequence { nextStartedActivity }.mapNotNull { it.dataString }.firstOrNull { it.startsWith("geo:") }
 }
